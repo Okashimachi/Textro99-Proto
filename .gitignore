@@ -1,0 +1,11 @@
+# Go
+/vendor/
+
+# TS / npm
+node_modules/
+*.tgz
+
+# C# / .NET
+bin/
+obj/
+*.user

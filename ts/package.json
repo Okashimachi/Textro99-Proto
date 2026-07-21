@@ -1,0 +1,28 @@
+{
+  "name": "@okashimachi/textro99-proto",
+  "version": "0.1.0",
+  "description": "textro99 WebSocket 契約（メッセージDTO）の TypeScript 型。全リポジトリの共有契約。",
+  "types": "types.ts",
+  "main": "types.ts",
+  "exports": {
+    ".": {
+      "types": "./types.ts",
+      "default": "./types.ts"
+    }
+  },
+  "files": [
+    "types.ts",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "license": "UNLICENSED",
+  "private": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Okashimachi/Textro99-Proto.git",
+    "directory": "ts"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  }
+}
