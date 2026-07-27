@@ -1,78 +1,116 @@
-// Package proto は textro99 の WebSocket 契約（メッセージDTO）を Go で表現する。
+// Package proto は textro99（たこ焼き経営バトロワ型タイピングゲーム）の WebSocket 契約
+// （メッセージDTO）を Go で表現する。ここが契約の単一ソース（正典）。
 //
-// 【このパッケージの位置づけ】
-// ここが契約の単一ソース（正典）。server(Go) はこの Go モジュールを参照し、
-// web(TS) は ts/types.ts、unity(C#) は csharp/ の class を、同じ形の手ミラーとして参照する。
-// 3言語のどれか1つを変えたら3言語すべてを同じ変更で揃える（AGENTS §2）。
+// server(Go) はこの Go モジュールを参照し、web(TS) は ts/types.ts、unity(C#) は csharp/ の class を、
+// 同じ形の手ミラーとして参照する。3言語のどれか1つを変えたら3言語すべてを同じ変更で揃える（AGENTS §2）。
 //
-// フィールドの追加・変更・削除は人間（りーせ）の承認を得てから行う（AGENTS 1.1/1.2）。
+// フィールドの追加・変更・削除は人間（りーせ）の承認を得てから行う（AGENTS §1.1/1.2）。
 // 破壊的変更（削除・意味変更・型変更）は major を上げ、README 互換表を更新してタグを打つ。
 //
 // json タグは camelCase で TS/C# 側と一致させる。判定の権威は常にサーバー側にあり、
-// クライアントは打鍵判定と表示のみを行う（プロトコル仕様 0章 設計原則）。
+// クライアントは打鍵の正誤判定＋その集計（提供完了/精度/速度の計測）と表示のみを行う
+// （プロトコル仕様 0章）。離脱・脱落・お題単語発行・評価/信用/下位淘汰はすべてサーバーが確定する。
 //
-// 正典ドキュメント: Textro99-Docs/02_共通仕様/01_プロトコル仕様.md
-// （GameParameters は Textro99-Docs/03_サーバー仕様/04_パラメータ仕様.md）。
+// 正典ドキュメント: Textro99-Docs/02_共通仕様/02_プロトコル仕様.md
+// （GameParameters は Textro99-Docs/02_共通仕様/03_パラメータ仕様.md）。
 package proto
 
 import "encoding/json"
 
-// ── 共通型 ────────────────────────────────────────────────
-
+// ── 共通ID ────────────────────────────────────────────────
 type (
-	// PlayerId はプレイヤーの一意識別子。
-	PlayerId = string
+	// StoreId は店舗（＝プレイヤー）の一意識別子。
+	StoreId = string
+	// CustomerId は客の一意識別子。
+	CustomerId = string
 	// MatchId は1試合の一意識別子。
 	MatchId = string
-	// DakenId はサーバー発行のダケンインスタンス一意識別子。
-	DakenId = string
-	// WarningId は攻撃予告（AttackIncoming）の一意識別子。
-	WarningId = string
 )
 
-// DakenType はダケンの出自種別。
-type DakenType string
+// ── 列挙 ──────────────────────────────────────────────────
+
+// CustomerAttribute は客の性質。試合中不変。
+type CustomerAttribute string
 
 const (
-	DakenNormal    DakenType = "Normal"    // 経過時間・自分のコンボに応じて自然出題
-	DakenEnemySent DakenType = "EnemySent" // 被弾により自分のキューへ追加
-	DakenTrap      DakenType = "Trap"      // トラップダケン（煽り長文ペナルティ）
+	AttrNormal  CustomerAttribute = "Normal"  // 標準。評価への効きは標準
+	AttrBonus   CustomerAttribute = "Bonus"   // プラス系（ヒョウ柄おばちゃん等）。満足時に軽い評価加点
+	AttrClaimer CustomerAttribute = "Claimer" // クレーマー。評価にマイナス寄与（中盤解禁・減点は加点より大きい非対称）
+	AttrBuzz    CustomerAttribute = "Buzz"    // JK。成功・失敗とも評価に大きく影響。注文個数/難度も高い
 )
 
-// DakenInstance は1つの出題単位。難易度・制限時間・発行時刻はサーバーが確定する。
-type DakenInstance struct {
-	DakenId              DakenId   `json:"dakenId"`
-	Type                 DakenType `json:"type"`
-	Text                 string    `json:"text"`                 // 表示・打鍵対象の文字列
-	DifficultyLevel      int       `json:"difficultyLevel"`      // 実効難易度段階（0〜10）
-	TimeLimitMs          int       `json:"timeLimitMs"`          // このダケン固有の制限時間
-	IssuedAtServerTimeMs int64     `json:"issuedAtServerTimeMs"` // サーバー基準の発行時刻（試合開始起点の単調ms）
+// Phase は試合の局面。生存数と経過時間の両軸、どちらか先で移行（サーバー権威）。
+type Phase string
+
+const (
+	PhaseEarly Phase = "Early" // 序盤（開店ブースト）。評価が跳ねやすくクレーマー来店なし
+	PhaseMid   Phase = "Mid"   // 中盤（通常営業）。クレーマー解禁・火力が緩やかに上昇
+	PhaseLate  Phase = "Late"  // 終盤（早期決戦）。我慢ゲージ短縮＋火力急上昇・全属性来店
+)
+
+// EliminationReason は脱落理由。
+type EliminationReason string
+
+const (
+	ElimSelfCollapse EliminationReason = "SelfCollapse" // 自滅（信用0）
+	ElimCull         EliminationReason = "Cull"         // 強制（下位淘汰 storm）
+)
+
+// LeaveReason は客が離脱した理由。現状は我慢ゲージ切れのみ。
+type LeaveReason string
+
+const (
+	LeaveTimeout LeaveReason = "Timeout" // 我慢ゲージ0で離脱
+)
+
+// CreditReason は信用（ライフ）が変化した理由。信用は客の離脱でのみ減少・回復なし。
+type CreditReason string
+
+const (
+	CreditCustomerLeft CreditReason = "CustomerLeft" // 客の離脱による減少
+)
+
+// ── 共通DTO ────────────────────────────────────────────────
+
+// StoreSummary は99店概況（戦況表示）用の他店簡易サマリー。StoreListUpdate で配る最小サブセット。
+type StoreSummary struct {
+	StoreId        StoreId `json:"storeId"`
+	DisplayName    string  `json:"displayName"`
+	EvalNormalized float64 `json:"evalNormalized"` // 0..1（量子化して送ってよい）
+	Rank           int     `json:"rank"`
+	CreditLife     int     `json:"creditLife"`
+	Alive          bool    `json:"alive"`
 }
 
-// PlayerSummary は99人ミニ盤面等に使う他プレイヤーの簡易状態。
-type PlayerSummary struct {
-	PlayerId        PlayerId `json:"playerId"`
-	DisplayName     string   `json:"displayName"`
-	ComboValue      int      `json:"comboValue"`
-	DakenStackCount int      `json:"dakenStackCount"`
-	DakenStackLimit int      `json:"dakenStackLimit"`
-	BadgeCount      int      `json:"badgeCount"`
-	Alive           bool     `json:"alive"`
+// CustomerView は来店した客の情報。CustomerArrived のペイロードそのもの。
+// 属性は初回（来店時）のみ。以降は customerId 参照（不変）。
+type CustomerView struct {
+	CustomerId    CustomerId        `json:"customerId"`
+	Attribute     CustomerAttribute `json:"attribute"`
+	OrderCount    int               `json:"orderCount"` // = 打つ単語数
+	Words         []string          `json:"words"`      // お題単語（サーバー発行）
+	PatienceMaxMs int               `json:"patienceMaxMs"`
 }
 
-// GameParametersPublicSubset はクライアント表示に必要な範囲のみの公開サブセット。
-// これが GameParameters の唯一の on-wire 契約。フルスキーマ（威力係数など内部通貨）は
-// サーバー内部の rules パッケージにのみ持ち、ここには公開しない（AGENTS §4）。
+// MatchStats はリザルトの統計。
+type MatchStats struct {
+	ServedCount  int     `json:"servedCount"`  // 提供した注文数
+	AvgAccuracy  float64 `json:"avgAccuracy"`  // 平均精度 0..1
+	AvgElapsedMs int     `json:"avgElapsedMs"` // 1注文あたり平均所要ms
+}
+
+// GameParametersPublicSubset は GameParameters のうちクライアント表示に必要な範囲のみ。
+// これが GameParameters の唯一の on-wire 契約。フルスキーマはサーバー内部に持つ（AGENTS §4）。
+// 含める範囲は暫定（実装時に調整）。
 type GameParametersPublicSubset struct {
-	StackLimit             int `json:"stackLimit"`             // stack.limit（X/20 表示用）
-	TrapTriggerInterval    int `json:"trapTriggerInterval"`    // stack.trapTriggerInterval
-	PersonalDifficultyStep int `json:"personalDifficultyStep"` // combo.personalDifficultyStep
-	DifficultyMaxLevel     int `json:"difficultyMaxLevel"`     // difficulty.maxLevel
+	MatchTimeLimitMs int `json:"matchTimeLimitMs"` // 試合の制限時間（表示・残り時間）
+	InitialLife      int `json:"initialLife"`      // 初期信用（ライフゲージ最大の表示）
+	MaxStores        int `json:"maxStores"`        // 店舗数上限（99）
 }
 
 // ── メッセージ封筒 ────────────────────────────────────────
 //
-// WS 上は {"type": "<MessageName>", "payload": {...}} の JSON タグ付き封筒で送受信する。
+// WS 上は {"type": "<MessageName>", "payload": {...}} の JSON タグ付き封筒（text frame）で送受信する。
 // Type で振り分け、Payload を個別 struct へ Unmarshal する。
 
 type Envelope struct {
@@ -82,53 +120,38 @@ type Envelope struct {
 
 // メッセージ種別タグ（Envelope.Type に入る値）。
 const (
-	// C2S
-	TypeDakenClearReport = "DakenClearReport"
-	TypeAttackRequest    = "AttackRequest"
-	TypeStrategySelect   = "StrategySelect"
+	// C2S（試合中は実質 OrderServed のみ）
+	TypeOrderServed      = "OrderServed"
 	TypeMatchmakingJoin  = "MatchmakingJoin"
 	TypeMatchmakingLeave = "MatchmakingLeave"
 
 	// S2C
-	TypeWelcome           = "Welcome"
-	TypeMatchStart        = "MatchStart"
-	TypeDakenIssued       = "DakenIssued"
-	TypeDakenExpired      = "DakenExpired"
-	TypeComboUpdated      = "ComboUpdated"
-	TypeDifficultyUpdated = "DifficultyUpdated"
-	TypeAttackIncoming    = "AttackIncoming"
-	TypeAttackFailed      = "AttackFailed"
-	TypeOffsetResolved    = "OffsetResolved"
-	TypeDakenStackUpdated = "DakenStackUpdated"
-	TypeKoNotified        = "KoNotified"
-	TypePlayerListUpdated = "PlayerListUpdated"
-	TypePlayerListDelta   = "PlayerListDelta"
-	TypeGameOver          = "GameOver"
-	TypeMatchmakingStatus = "MatchmakingStatus"
+	TypeMatchStart               = "MatchStart"
+	TypeCustomerArrived          = "CustomerArrived"
+	TypeCustomerLeft             = "CustomerLeft"
+	TypeCreditUpdate             = "CreditUpdate"
+	TypeEvaluationUpdate         = "EvaluationUpdate"
+	TypeDifficultyUpdate         = "DifficultyUpdate"
+	TypePhaseChange              = "PhaseChange"
+	TypeStoreListUpdate          = "StoreListUpdate"
+	TypeForcedEliminationWarning = "ForcedEliminationWarning"
+	TypeStoreEliminated          = "StoreEliminated"
+	TypeMatchEnd                 = "MatchEnd"
+	TypeMatchmakingStatus        = "MatchmakingStatus"
 )
 
 // ── C2S メッセージ ───────────────────────────────────────
 //
-// 送らないもの：ダケン時間切れ報告・脱落報告（いずれもサーバー自律確定。0章3-4）。
+// 送らないもの：完成報告（1個ごと）・焦げ報告・離脱報告・脱落報告 — いずれもサーバーが自律確定
+// するため存在しない（プロトコル仕様 0章）。
 
-// DakenClearReport はクライアントのローカル判定で1ダケンの入力を完了した瞬間に送る。
-// サーバーは dakenId が現在発行中のものか、elapsedMs が整合するかを検証するのみ。
-type DakenClearReport struct {
-	DakenId   DakenId `json:"dakenId"`
-	IsMiss    bool    `json:"isMiss"`    // missCount>0 の冗長フィールド。正典は missCount
-	MissCount int     `json:"missCount"` //
-	ElapsedMs int     `json:"elapsedMs"` // 主に表示・統計用。整合権威はサーバーの発行→受信実時間
-}
-
-// AttackRequest は Enter 押下時に送る。ConsumedCombo は将来の部分消費UI用フィールドで、
-// 現状サーバーは無視し保持コンボ量を全消費する（Enter=全消費）。
-type AttackRequest struct {
-	ConsumedCombo int `json:"consumedCombo"`
-}
-
-// StrategySelect は 0〜9 キー押下／試合前の初期作戦選択時に送る。未選択時の既定は 4（ランダム）。
-type StrategySelect struct {
-	StrategyId int `json:"strategyId"` // 0-9
+// OrderServed は注文N個の単語を打ち切った瞬間に送る。サーバーはサニティ検証後、精度/速度から
+// 提供スコアを算出して評価EMAへ反映し、対応中の客を行列から除去する。
+type OrderServed struct {
+	CustomerId      CustomerId `json:"customerId"`
+	ElapsedMs       int        `json:"elapsedMs"`       // 1注文を打ち切った所要（クライアント計測）
+	MissCount       int        `json:"missCount"`       // 1注文のミス総数（クライアント計測）
+	ClientTimestamp int64      `json:"clientTimestamp"` // 同時脱落のタイブレーク等に使用
 }
 
 // MatchmakingJoin はマッチングキュー参加操作時に送る。
@@ -139,140 +162,73 @@ type MatchmakingLeave struct{}
 
 // ── S2C メッセージ ───────────────────────────────────────
 
-// Welcome は接続確立直後に本人へ1回配信し、自分の PlayerId を通知する。
-// マッチング待機中から StrategySelect を送れるよう、MatchStart より前に自分のIDを確定させる。
-type Welcome struct {
-	PlayerId PlayerId `json:"playerId"`
-}
-
-// MatchStart はマッチング成立・試合開始時に配信する初期状態。
+// MatchStart は試合開始時の初期状態。自店ID・公開パラメータ・初期フェーズ・全店概況を配る。
 type MatchStart struct {
-	MatchId      MatchId                    `json:"matchId"`
-	SelfPlayerId PlayerId                   `json:"selfPlayerId"` // players[] の中で自分がどれか
-	Players      []PlayerSummary            `json:"players"`
-	InitialDaken DakenInstance              `json:"initialDaken"`
-	Parameters   GameParametersPublicSubset `json:"parameters"`
+	MatchId     MatchId                    `json:"matchId"`
+	SelfStoreId StoreId                    `json:"selfStoreId"` // stores[] の中で自分がどれか
+	Params      GameParametersPublicSubset `json:"params"`
+	Phase       Phase                      `json:"phase"`
+	Stores      []StoreSummary             `json:"stores"`
 }
 
-// DakenIssued は次ダケン提示（1要素）または被弾・トラップ発生時（複数要素）に配信する。
-// 1回の被弾で複数ダケンを一括送出するため配列。
-type DakenIssued struct {
-	Daken []DakenInstance `json:"daken"`
+// CustomerArrived は客の来店（自店の行列に追加）を通知する。ペイロードは CustomerView そのもの。
+type CustomerArrived = CustomerView
+
+// CustomerLeft は我慢ゲージ切れによる離脱を通知する（サーバー権威）。
+type CustomerLeft struct {
+	CustomerId CustomerId  `json:"customerId"`
+	Reason     LeaveReason `json:"reason"`
 }
 
-// DakenExpired はサーバーが時間切れを検知した瞬間に配信する（クライアント報告を待たない）。
-type DakenExpired struct {
-	DakenId DakenId `json:"dakenId"`
+// CreditUpdate は信用（ライフ）が変化した時に配信する。信用は離脱でのみ減少・回復なし。
+type CreditUpdate struct {
+	Life   int          `json:"life"`
+	Delta  int          `json:"delta"`
+	Reason CreditReason `json:"reason"`
 }
 
-// ComboReason は ComboUpdated の変化理由。
-type ComboReason string
-
-const (
-	ComboClear    ComboReason = "Clear"    // ノーミスクリアによる加算
-	ComboMiss     ComboReason = "Miss"     // ミスタイプによる減衰
-	ComboConsumed ComboReason = "Consumed" // 攻撃発動による消費
-)
-
-// ComboUpdated はコンボが変化するたびに配信する。
-type ComboUpdated struct {
-	ComboValue int         `json:"comboValue"`
-	Delta      int         `json:"delta"`
-	Reason     ComboReason `json:"reason"`
+// EvaluationUpdate は自店の評価スコア・順位をティックで配信する。
+type EvaluationUpdate struct {
+	EvalRaw    float64 `json:"evalRaw"`
+	Normalized float64 `json:"normalized"` // 生存店内パーセンタイル 0..1
+	Rank       int     `json:"rank"`
+	AliveCount int     `json:"aliveCount"`
 }
 
-// DifficultyUpdated は全体難易度上昇時・個人コンボ連動難易度変化時に配信する。
-type DifficultyUpdated struct {
-	GlobalLevel    int `json:"globalLevel"`
-	PersonalLevel  int `json:"personalLevel"`
-	EffectiveLevel int `json:"effectiveLevel"` // min(global+personal, maxLevel)
+// DifficultyUpdate は火力（難易度）更新をティックで配信する（全店共通）。
+type DifficultyUpdate struct {
+	HeatLevel int `json:"heatLevel"`
 }
 
-// AttackIncoming は AttackRequest の解決でターゲットが確定した瞬間に被弾側へ配信する予告。
-// Power は威力単位（内部通貨）。着弾ダケン個数への変換は着弾時に行う。
-type AttackIncoming struct {
-	WarningId  WarningId `json:"warningId"`
-	AttackerId PlayerId  `json:"attackerId"`
-	Power      int       `json:"power"`
-	GraceMs    int       `json:"graceMs"`
+// PhaseChange はフェーズ移行時に配信する。
+type PhaseChange struct {
+	Phase Phase `json:"phase"`
 }
 
-// AttackFailReason は AttackFailed の理由。
-type AttackFailReason string
-
-const (
-	FailNoTarget AttackFailReason = "NoTarget" // 対象不成立（生存者が自分だけ等）
-	FailNoCombo  AttackFailReason = "NoCombo"  // コンボ0で発動
-)
-
-// AttackFailed は AttackRequest が発動しなかった時に攻撃者本人へ配信する。コンボは消費されない。
-type AttackFailed struct {
-	Reason AttackFailReason `json:"reason"`
+// StoreListUpdate は99店概況の低頻度フルスナップ（戦況ミニ盤面用・全店共通）。
+// 帯域が重い（O(N^2)）ため高頻度では使わない。差分版（StoreDelta）は将来の帯域対策で追加（proto仕様 3.1）。
+type StoreListUpdate struct {
+	Stores     []StoreSummary `json:"stores"`
+	AliveCount int            `json:"aliveCount"`
 }
 
-// OffsetResolved は相殺判定が確定した瞬間に配信する。
-// OffsetAmount は威力単位、RemainderDakenCount は変換後の着弾個数。
-// 余剰の撃ち返しが成立した場合のみ CounterAttackWarningId で新規予告を紐付ける
-// （撃ち返し先が不成立の場合は余剰は消失し null）。
-type OffsetResolved struct {
-	WarningId              WarningId  `json:"warningId"`
-	OffsetAmount           int        `json:"offsetAmount"`
-	RemainderDakenCount    int        `json:"remainderDakenCount"`
-	CounterAttackWarningId *WarningId `json:"counterAttackWarningId,omitempty"`
+// ForcedEliminationWarning は下位淘汰（storm）の予告をティックで配信する。
+type ForcedEliminationWarning struct {
+	UntilTick    int     `json:"untilTick"`    // 実行までの残りティック
+	ThresholdPct float64 `json:"thresholdPct"` // 強制脱落させる正規化評価下位の割合
 }
 
-// DakenStackUpdated はスタック増減のたびに配信する。TrapPending はトラップ誘発待ちの有無。
-type DakenStackUpdated struct {
-	Count       int  `json:"count"`
-	Limit       int  `json:"limit"`
-	TrapPending bool `json:"trapPending"`
+// StoreEliminated は脱落確定時に全員へ配信する。自店なら → リザルト遷移、他店なら → 盤面更新。
+type StoreEliminated struct {
+	StoreId   StoreId           `json:"storeId"`
+	Reason    EliminationReason `json:"reason"`
+	FinalRank int               `json:"finalRank"`
 }
 
-// KoNotified は脱落確定時に全員へ配信する。
-// AttackerId が nil の脱落は自滅（時間切れ積み残し／トラップミスのみで上限到達）で
-// KO実行者が居ないケース。その場合 BadgesTransferred=0 で脱落者のバッジは消滅する。
-type KoNotified struct {
-	AttackerId        *PlayerId `json:"attackerId"` // null=自滅（KO実行者なし）
-	VictimId          PlayerId  `json:"victimId"`
-	BadgesTransferred int       `json:"badgesTransferred"`
-}
-
-// PlayerListUpdated は生存人数変化時・定期スナップショット時に配信するフルスナップ。
-// 帯域が重い（O(N^2)）ため高頻度では使わず、低頻度スナップ用。高頻度更新は PlayerListDelta（3.1）。
-type PlayerListUpdated struct {
-	Players    []PlayerSummary `json:"players"`
-	AliveCount int             `json:"aliveCount"`
-}
-
-// PlayerDelta は前回から変化したフィールドのみを持つ差分。nil のフィールドは変化なし。
-// DisplayName は MatchStart で初回配布済みのため差分には含めない。
-type PlayerDelta struct {
-	PlayerId   PlayerId `json:"playerId"`
-	StackRatio *int     `json:"stackRatio,omitempty"` // count/limit の量子化段階
-	BadgeCount *int     `json:"badgeCount,omitempty"`
-	Alive      *bool    `json:"alive,omitempty"`
-}
-
-// PlayerListDelta は帯域対策版。変化プレイヤーのみを送る（3.1）。
-type PlayerListDelta struct {
-	Changed    []PlayerDelta `json:"changed"`
-	AliveCount int           `json:"aliveCount"`
-}
-
-// TypingStats はリザルトのタイプ統計。
-type TypingStats struct {
-	TotalDakenCleared int `json:"totalDakenCleared"`
-	TotalMiss         int `json:"totalMiss"`
-	MaxCombo          int `json:"maxCombo"`
-	ElapsedMs         int `json:"elapsedMs"`
-}
-
-// GameOver は自分の脱落確定時・優勝確定時に配信する。Rank==1 で優勝、それ以外は脱落。
-type GameOver struct {
-	Rank            int         `json:"rank"`
-	KoCount         int         `json:"koCount"`
-	FinalBadgeCount int         `json:"finalBadgeCount"`
-	TypingStats     TypingStats `json:"typingStats"`
+// MatchEnd は試合終了時に自店へ配信する。最終順位は脱落順のみで決まる（評価は使わない）。
+type MatchEnd struct {
+	FinalRank int        `json:"finalRank"`
+	Stats     MatchStats `json:"stats"`
 }
 
 // MatchmakingStatus は待機プール人数変化時に待機者へ配信する。
