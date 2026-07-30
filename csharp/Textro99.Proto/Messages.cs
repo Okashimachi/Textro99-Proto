@@ -117,7 +117,10 @@ public sealed class StrategySelect
 public sealed class MatchmakingJoin
 {
     // 盤面表示名（任意）。空/未指定ならサーバーがフォールバック名を割り当てる。
-    [JsonPropertyName("displayName")] public string? DisplayName { get; set; }
+    // 未設定時は null を書き出さない（Go=omitempty / TS=? と3言語で揃える）。
+    [JsonPropertyName("displayName")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DisplayName { get; set; }
 }
 
 public sealed class MatchmakingLeave { }
