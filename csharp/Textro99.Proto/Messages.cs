@@ -48,6 +48,7 @@ public sealed class PlayerSummary
     [JsonPropertyName("dakenStackLimit")] public int DakenStackLimit { get; set; }
     [JsonPropertyName("badgeCount")] public int BadgeCount { get; set; }
     [JsonPropertyName("alive")] public bool Alive { get; set; }
+    [JsonPropertyName("rank")] public int Rank { get; set; } // 試合中のサーバー確定順位（1=首位・#80）。0=未確定
 }
 
 // GameParameters の唯一の on-wire 契約（公開サブセット）。
@@ -74,7 +75,6 @@ public static class MessageType
 {
     // C2S
     public const string DakenClearReport = "DakenClearReport";
-    public const string AttackRequest = "AttackRequest";
     public const string StrategySelect = "StrategySelect";
     public const string MatchmakingJoin = "MatchmakingJoin";
     public const string MatchmakingLeave = "MatchmakingLeave";
@@ -87,8 +87,6 @@ public static class MessageType
     public const string ComboUpdated = "ComboUpdated";
     public const string DifficultyUpdated = "DifficultyUpdated";
     public const string AttackIncoming = "AttackIncoming";
-    public const string AttackFailed = "AttackFailed";
-    public const string OffsetResolved = "OffsetResolved";
     public const string DakenStackUpdated = "DakenStackUpdated";
     public const string KoNotified = "KoNotified";
     public const string PlayerListUpdated = "PlayerListUpdated";
@@ -109,11 +107,6 @@ public sealed class DakenClearReport
     [JsonPropertyName("elapsedMs")] public int ElapsedMs { get; set; }
 }
 
-// ConsumedCombo は将来の部分消費UI用。現状サーバーは無視し全消費（Enter=全消費）。
-public sealed class AttackRequest
-{
-    [JsonPropertyName("consumedCombo")] public int ConsumedCombo { get; set; }
-}
 
 // StrategyId は 0-9。未選択時の既定は 4（ランダム）。
 public sealed class StrategySelect
@@ -121,7 +114,14 @@ public sealed class StrategySelect
     [JsonPropertyName("strategyId")] public int StrategyId { get; set; }
 }
 
-public sealed class MatchmakingJoin { }
+public sealed class MatchmakingJoin
+{
+    // 盤面表示名（任意）。空/未指定ならサーバーがフォールバック名を割り当てる。
+    // 未設定時は null を書き出さない（Go=omitempty / TS=? と3言語で揃える）。
+    [JsonPropertyName("displayName")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DisplayName { get; set; }
+}
 
 public sealed class MatchmakingLeave { }
 
@@ -146,6 +146,11 @@ public sealed class MatchStart
 public sealed class DakenIssued
 {
     [JsonPropertyName("daken")] public List<DakenInstance> Daken { get; set; } = new();
+
+    // お題キューへの挿入位置（#81）。null/省略なら末尾に追加。被弾は途中位置（既定3手先）へ割り込ませる。
+    [JsonPropertyName("insertIndex")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? InsertIndex { get; set; }
 }
 
 public sealed class DakenExpired
@@ -183,32 +188,6 @@ public sealed class AttackIncoming
     [JsonPropertyName("attackerId")] public string AttackerId { get; set; } = "";
     [JsonPropertyName("power")] public int Power { get; set; }
     [JsonPropertyName("graceMs")] public int GraceMs { get; set; }
-}
-
-[JsonConverter(typeof(JsonStringEnumConverter))]
-public enum AttackFailReason
-{
-    NoTarget, // 対象不成立（生存者が自分だけ等）
-    NoCombo,  // コンボ0で発動
-}
-
-// コンボは消費されない旨のフィードバック。
-public sealed class AttackFailed
-{
-    [JsonPropertyName("reason")] public AttackFailReason Reason { get; set; }
-}
-
-// OffsetAmount は威力単位、RemainderDakenCount は変換後の着弾個数。
-// 撃ち返しが成立した場合のみ CounterAttackWarningId で新規予告を紐付ける（不成立なら省略）。
-public sealed class OffsetResolved
-{
-    [JsonPropertyName("warningId")] public string WarningId { get; set; } = "";
-    [JsonPropertyName("offsetAmount")] public int OffsetAmount { get; set; }
-    [JsonPropertyName("remainderDakenCount")] public int RemainderDakenCount { get; set; }
-
-    [JsonPropertyName("counterAttackWarningId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? CounterAttackWarningId { get; set; }
 }
 
 public sealed class DakenStackUpdated

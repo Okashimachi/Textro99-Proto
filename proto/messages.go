@@ -58,6 +58,7 @@ type PlayerSummary struct {
 	DakenStackLimit int      `json:"dakenStackLimit"`
 	BadgeCount      int      `json:"badgeCount"`
 	Alive           bool     `json:"alive"`
+	Rank            int      `json:"rank"` // 試合中のサーバー確定順位（1=首位・#80）。0=未確定
 }
 
 // GameParametersPublicSubset はクライアント表示に必要な範囲のみの公開サブセット。
@@ -84,7 +85,6 @@ type Envelope struct {
 const (
 	// C2S
 	TypeDakenClearReport = "DakenClearReport"
-	TypeAttackRequest    = "AttackRequest"
 	TypeStrategySelect   = "StrategySelect"
 	TypeMatchmakingJoin  = "MatchmakingJoin"
 	TypeMatchmakingLeave = "MatchmakingLeave"
@@ -97,8 +97,6 @@ const (
 	TypeComboUpdated      = "ComboUpdated"
 	TypeDifficultyUpdated = "DifficultyUpdated"
 	TypeAttackIncoming    = "AttackIncoming"
-	TypeAttackFailed      = "AttackFailed"
-	TypeOffsetResolved    = "OffsetResolved"
 	TypeDakenStackUpdated = "DakenStackUpdated"
 	TypeKoNotified        = "KoNotified"
 	TypePlayerListUpdated = "PlayerListUpdated"
@@ -120,19 +118,16 @@ type DakenClearReport struct {
 	ElapsedMs int     `json:"elapsedMs"` // 主に表示・統計用。整合権威はサーバーの発行→受信実時間
 }
 
-// AttackRequest は Enter 押下時に送る。ConsumedCombo は将来の部分消費UI用フィールドで、
-// 現状サーバーは無視し保持コンボ量を全消費する（Enter=全消費）。
-type AttackRequest struct {
-	ConsumedCombo int `json:"consumedCombo"`
-}
-
 // StrategySelect は 0〜9 キー押下／試合前の初期作戦選択時に送る。未選択時の既定は 4（ランダム）。
 type StrategySelect struct {
 	StrategyId int `json:"strategyId"` // 0-9
 }
 
 // MatchmakingJoin はマッチングキュー参加操作時に送る。
-type MatchmakingJoin struct{}
+// DisplayName は盤面表示名（任意）。空/未指定ならサーバーがフォールバック名を割り当てる。
+type MatchmakingJoin struct {
+	DisplayName string `json:"displayName,omitempty"`
+}
 
 // MatchmakingLeave はキュー離脱操作時に送る。
 type MatchmakingLeave struct{}
@@ -156,8 +151,11 @@ type MatchStart struct {
 
 // DakenIssued は次ダケン提示（1要素）または被弾・トラップ発生時（複数要素）に配信する。
 // 1回の被弾で複数ダケンを一括送出するため配列。
+// InsertIndex はクライアントのお題キューへの挿入位置（#81）。nil/省略なら末尾に追加。
+// 被弾ダケンは「現在＋数手先」を崩さないよう途中位置（既定3手先）へ割り込ませるために使う。
 type DakenIssued struct {
-	Daken []DakenInstance `json:"daken"`
+	Daken       []DakenInstance `json:"daken"`
+	InsertIndex *int            `json:"insertIndex,omitempty"`
 }
 
 // DakenExpired はサーバーが時間切れを検知した瞬間に配信する（クライアント報告を待たない）。
@@ -188,37 +186,13 @@ type DifficultyUpdated struct {
 	EffectiveLevel int `json:"effectiveLevel"` // min(global+personal, maxLevel)
 }
 
-// AttackIncoming は AttackRequest の解決でターゲットが確定した瞬間に被弾側へ配信する予告。
+// AttackIncoming はダケンクリア攻撃(#77)でターゲットが確定した瞬間に被弾側へ配信する予告。
 // Power は威力単位（内部通貨）。着弾ダケン個数への変換は着弾時に行う。
 type AttackIncoming struct {
 	WarningId  WarningId `json:"warningId"`
 	AttackerId PlayerId  `json:"attackerId"`
 	Power      int       `json:"power"`
 	GraceMs    int       `json:"graceMs"`
-}
-
-// AttackFailReason は AttackFailed の理由。
-type AttackFailReason string
-
-const (
-	FailNoTarget AttackFailReason = "NoTarget" // 対象不成立（生存者が自分だけ等）
-	FailNoCombo  AttackFailReason = "NoCombo"  // コンボ0で発動
-)
-
-// AttackFailed は AttackRequest が発動しなかった時に攻撃者本人へ配信する。コンボは消費されない。
-type AttackFailed struct {
-	Reason AttackFailReason `json:"reason"`
-}
-
-// OffsetResolved は相殺判定が確定した瞬間に配信する。
-// OffsetAmount は威力単位、RemainderDakenCount は変換後の着弾個数。
-// 余剰の撃ち返しが成立した場合のみ CounterAttackWarningId で新規予告を紐付ける
-// （撃ち返し先が不成立の場合は余剰は消失し null）。
-type OffsetResolved struct {
-	WarningId              WarningId  `json:"warningId"`
-	OffsetAmount           int        `json:"offsetAmount"`
-	RemainderDakenCount    int        `json:"remainderDakenCount"`
-	CounterAttackWarningId *WarningId `json:"counterAttackWarningId,omitempty"`
 }
 
 // DakenStackUpdated はスタック増減のたびに配信する。TrapPending はトラップ誘発待ちの有無。
