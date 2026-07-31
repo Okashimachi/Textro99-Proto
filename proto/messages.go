@@ -249,10 +249,17 @@ type GameOver struct {
 	TypingStats     TypingStats `json:"typingStats"`
 }
 
+// WaitingPlayer はマッチング待機中のプレイヤーの表示情報。
+type WaitingPlayer struct {
+	DisplayName string `json:"displayName"`
+}
+
 // MatchmakingStatus は待機プール人数変化時に待機者へ配信する。
-// CountdownMs はカウントダウン中のみ入る（Waiting 中は nil）。
+// CountdownMs はカウントダウン中のみ入る（Waiting 中は nil）。値は残り時間（ms）。
+// Players は現在待機中のプレイヤー名一覧。
 type MatchmakingStatus struct {
-	WaitingCount int  `json:"waitingCount"`
-	MinPlayers   int  `json:"minPlayers"`
-	CountdownMs  *int `json:"countdownMs,omitempty"`
+	WaitingCount int             `json:"waitingCount"`
+	MinPlayers   int             `json:"minPlayers"`
+	CountdownMs  *int            `json:"countdownMs,omitempty"`
+	Players      []WaitingPlayer `json:"players,omitempty"`
 }
