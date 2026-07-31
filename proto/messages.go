@@ -103,6 +103,7 @@ const (
 	TypePlayerListDelta   = "PlayerListDelta"
 	TypeGameOver          = "GameOver"
 	TypeMatchmakingStatus = "MatchmakingStatus"
+	TypeMatchEnd          = "MatchEnd"
 )
 
 // ── C2S メッセージ ───────────────────────────────────────
@@ -247,6 +248,13 @@ type GameOver struct {
 	KoCount         int         `json:"koCount"`
 	FinalBadgeCount int         `json:"finalBadgeCount"`
 	TypingStats     TypingStats `json:"typingStats"`
+}
+
+// MatchEnd は試合の完全終了時（生存者が1人以下になった際）に全員へ配信する。
+type MatchEnd struct {
+	MatchId      MatchId         `json:"matchId"`
+	WinnerId     PlayerId        `json:"winnerId"`
+	FinalRanking []PlayerSummary `json:"finalRanking"`
 }
 
 // WaitingPlayer はマッチング待機中のプレイヤーの表示情報。

@@ -93,6 +93,7 @@ public static class MessageType
     public const string PlayerListDelta = "PlayerListDelta";
     public const string GameOver = "GameOver";
     public const string MatchmakingStatus = "MatchmakingStatus";
+    public const string MatchEnd = "MatchEnd";
 }
 
 // ── C2S メッセージ ───────────────────────────────────────
@@ -256,6 +257,14 @@ public sealed class GameOver
     [JsonPropertyName("koCount")] public int KoCount { get; set; }
     [JsonPropertyName("finalBadgeCount")] public int FinalBadgeCount { get; set; }
     [JsonPropertyName("typingStats")] public TypingStats TypingStats { get; set; } = new();
+}
+
+// 試合の完全終了時（生存者が1人以下になった際）に全員へ配信する。
+public sealed class MatchEnd
+{
+    [JsonPropertyName("matchId")] public string MatchId { get; set; } = "";
+    [JsonPropertyName("winnerId")] public string WinnerId { get; set; } = "";
+    [JsonPropertyName("finalRanking")] public List<PlayerSummary> FinalRanking { get; set; } = new();
 }
 
 // CountdownMs はカウントダウン中のみ（Waiting 中は省略）。

@@ -73,6 +73,7 @@ export const MessageType = {
   PlayerListDelta: "PlayerListDelta",
   GameOver: "GameOver",
   MatchmakingStatus: "MatchmakingStatus",
+  MatchEnd: "MatchEnd",
 } as const;
 
 export type MessageType = (typeof MessageType)[keyof typeof MessageType];
@@ -194,6 +195,13 @@ export interface GameOver {
   koCount: number;
   finalBadgeCount: number;
   typingStats: TypingStats;
+}
+
+// 試合の完全終了時（生存者が1人以下になった際）に全員へ配信する。
+export interface MatchEnd {
+  matchId: MatchId;
+  winnerId: PlayerId;
+  finalRanking: PlayerSummary[];
 }
 
 export interface WaitingPlayer {
